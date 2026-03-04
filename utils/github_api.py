@@ -1,5 +1,6 @@
 import requests
 import os
+from datetime import datetime, timedelta
 
 try:
     from dotenv import load_dotenv
@@ -10,6 +11,99 @@ GITHUB_GRAPHQL_URL = "https://api.github.com/graphql"
 
 if load_dotenv:
     load_dotenv()
+
+
+def calculate_streak_data(contributions):
+    """
+    Calculate current streak, longest streak, and total contributions
+    from a list of contribution data.
+    
+    Args:
+        contributions: List of dicts with 'date' (str YYYY-MM-DD) and 'count' (int) keys
+    
+    Returns:
+        Dict with:
+        - current_streak: int (consecutive days up to today)
+        - longest_streak: int (all-time longest consecutive days)
+        - total_contributions: int (sum of all contribution counts)
+    """
+    if not contributions:
+        return {
+            'current_streak': 0,
+            'longest_streak': 0,
+            'total_contributions': 0
+        }
+    
+    # Sort contributions by date (newest first)
+    sorted_contribs = sorted(
+        contributions,
+        key=lambda x: x.get('date', ''),
+        reverse=True
+    )
+    
+    # Calculate total contributions
+    total_contributions = sum(c.get('count', 0) for c in sorted_contribs)
+    
+    # Convert to list of dates with contributions > 0
+    contrib_dates = []
+    for item in sorted_contribs:
+        try:
+            date_str = item.get('date', '')
+            count = item.get('count', 0)
+            if count > 0 and date_str:
+                date_obj = datetime.strptime(date_str, "%Y-%m-%d").date()
+                contrib_dates.append(date_obj)
+        except (ValueError, TypeError):
+            continue
+    
+    # Remove duplicates and sort descending (most recent first)
+    contrib_dates = sorted(set(contrib_dates), reverse=True)
+    
+    if not contrib_dates:
+        return {
+            'current_streak': 0,
+            'longest_streak': 0,
+            'total_contributions': total_contributions
+        }
+    
+    # Calculate current streak
+    current_streak = 0
+    today = datetime.utcnow().date()
+    yesterday = today - timedelta(days=1)
+    
+    # Check if there are contributions today or yesterday to start the streak
+    if contrib_dates and (contrib_dates[0] == today or contrib_dates[0] == yesterday):
+        # Current streak is active
+        expected_date = contrib_dates[0]
+        for date in contrib_dates:
+            if date == expected_date:
+                current_streak += 1
+                expected_date = expected_date - timedelta(days=1)
+            else:
+                break
+    
+    # Calculate longest streak
+    longest_streak = 0
+    if contrib_dates:
+        current_run = 1
+        longest_streak = 1
+        
+        for i in range(1, len(contrib_dates)):
+            prev_date = contrib_dates[i - 1]
+            curr_date = contrib_dates[i]
+            
+            # Check if dates are consecutive (1 day apart)
+            if (prev_date - curr_date).days == 1:
+                current_run += 1
+                longest_streak = max(longest_streak, current_run)
+            else:
+                current_run = 1
+    
+    return {
+        'current_streak': current_streak,
+        'longest_streak': longest_streak,
+        'total_contributions': total_contributions
+    }
 
 
 
@@ -206,6 +300,9 @@ def get_live_github_data(username, token=None):
             # Fallback to empty list; UI should handle missing contribution data gracefully.
             data["contributions"] = []
 
+        # Calculate streak data from contributions
+        data["streak_data"] = calculate_streak_data(data.get("contributions", []))
+
         return data
 
             
@@ -217,7 +314,7 @@ def get_live_github_data(username, token=None):
 
 def get_mock_data(username):
     """Returns dummy data for layout testing/building without hitting API limits"""
-    return {
+    data = {
         "username": username,
         "total_stars": 120,
         "total_commits": 450,
@@ -236,8 +333,10 @@ def get_mock_data(username):
             {"name": "cli-tool", "description": "Command line utility", "language": "Rust", "stars": 42, "forks": 5, "updated_at": "2025-01-10"},
             {"name": "mobile-app", "description": "Cross-platform mobile app", "language": "TypeScript", "stars": 28, "forks": 3, "updated_at": "2025-01-12"}
         ]
-
     }
+    # Calculate streak data from mock contributions
+    data["streak_data"] = calculate_streak_data(data.get("contributions", []))
+    return data
 
 
 def filter_contributions_by_date(contributions, date_range):
